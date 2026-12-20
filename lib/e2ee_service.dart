@@ -9,6 +9,12 @@ class EncryptedText {
   const EncryptedText({required this.ciphertext, required this.nonce});
 }
 
+class EncryptedBytes {
+  final List<int> bytes;
+  final String nonce;
+  const EncryptedBytes({required this.bytes, required this.nonce});
+}
+
 class E2eeService {
   static final _exchange = X25519();
   static final _kdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
@@ -62,24 +68,41 @@ class E2eeService {
     );
   }
 
+  Future<EncryptedBytes> encryptBytes({
+    required String localId,
+    required String peerId,
+    required String conversationId,
+    required List<int> plaintext,
+  }) async {
+    await ensurePublished(localId);
+    final key = await _conversationKey(localId, peerId, conversationId);
+    final box = await _cipher.encrypt(plaintext, secretKey: key, aad: utf8.encode(conversationId));
+    return EncryptedBytes(bytes: <int>[...box.cipherText, ...box.mac.bytes], nonce: base64Encode(box.nonce));
+  }
+
+  Future<List<int>> decryptBytes({
+    required String localId,
+    required String peerId,
+    required String conversationId,
+    required List<int> ciphertext,
+    required String nonce,
+  }) async {
+    final key = await _conversationKey(localId, peerId, conversationId);
+    if (ciphertext.length < 16) throw const FormatException('رسانه رمزگذاری‌شده خراب است.');
+    final cipherBytes = ciphertext.sublist(0, ciphertext.length - 16);
+    final macBytes = ciphertext.sublist(ciphertext.length - 16);
+    final box = SecretBox(cipherBytes, nonce: base64Decode(nonce), mac: Mac(macBytes));
+    return _cipher.decrypt(box, secretKey: key, aad: utf8.encode(conversationId));
+  }
+
   Future<EncryptedText> encryptText({
     required String localId,
     required String peerId,
     required String conversationId,
     required String plaintext,
   }) async {
-    await ensurePublished(localId);
-    final key = await _conversationKey(localId, peerId, conversationId);
-    final box = await _cipher.encrypt(
-      utf8.encode(plaintext),
-      secretKey: key,
-      aad: utf8.encode(conversationId),
-    );
-    final combined = <int>[...box.cipherText, ...box.mac.bytes];
-    return EncryptedText(
-      ciphertext: base64Encode(combined),
-      nonce: base64Encode(box.nonce),
-    );
+    final encrypted = await encryptBytes(localId: localId, peerId: peerId, conversationId: conversationId, plaintext: utf8.encode(plaintext));
+    return EncryptedText(ciphertext: base64Encode(encrypted.bytes), nonce: encrypted.nonce);
   }
 
   Future<String> decryptText({
@@ -89,21 +112,7 @@ class E2eeService {
     required String ciphertext,
     required String nonce,
   }) async {
-    final key = await _conversationKey(localId, peerId, conversationId);
-    final combined = base64Decode(ciphertext);
-    if (combined.length < 16) throw const FormatException('پیام رمزگذاری‌شده خراب است.');
-    final cipherBytes = combined.sublist(0, combined.length - 16);
-    final macBytes = combined.sublist(combined.length - 16);
-    final box = SecretBox(
-      cipherBytes,
-      nonce: base64Decode(nonce),
-      mac: Mac(macBytes),
-    );
-    final clear = await _cipher.decrypt(
-      box,
-      secretKey: key,
-      aad: utf8.encode(conversationId),
-    );
+    final clear = await decryptBytes(localId: localId, peerId: peerId, conversationId: conversationId, ciphertext: base64Decode(ciphertext), nonce: nonce);
     return utf8.decode(clear);
   }
 
