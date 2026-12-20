@@ -288,7 +288,15 @@ class NotificationPage extends StatelessWidget {
      title:Text(n['title']??'اعلان تازه'),
      subtitle:Text(n['body']??''),
      tileColor:n['read_at']==null?const Color(0xFFEAF3FC):null,
-     onTap:()async{if(n['read_at']==null)await db.from('notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('id',n['id']);},
+     onTap:()async{
+      if(n['read_at']==null)await db.from('notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('id',n['id']);
+      if((n['kind']=='call'||n['kind']=='message')&&context.mounted){
+       final data=Map<String,dynamic>.from(n['data'] as Map? ?? {});
+       final conversationId=data['conversation_id']?.toString();
+       final actorId=n['actor_id']?.toString();
+       if(conversationId!=null&&actorId!=null)Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(id:conversationId,title:'گفت‌وگو',remoteUserId:actorId)));
+      }
+     },
     )).toList());
    }));
  }
