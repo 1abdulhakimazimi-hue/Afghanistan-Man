@@ -261,13 +261,6 @@ class FeedPage extends StatelessWidget {
         },
       ),
       ...posts.map((p) => PostCard(text: p)),
-      const SizedBox(height: 12),
-      Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFFFFF8E9), borderRadius: BorderRadius.circular(18)),
-        child: const Row(children: [
-          Icon(Icons.lightbulb_outline_rounded, color: Color(0xFFB47A16)),
-          SizedBox(width: 10),
-          Expanded(child: Text('این نسخه فعلاً مطالب را روی همین گوشی نگه می‌دارد. برای ارتباط واقعی همه کاربران، سرور آنلاین باید وصل شود.', style: TextStyle(fontSize: 11, color: Color(0xFF79551A), height: 1.5))),
-        ])),
     ],
   );
 }
