@@ -29,6 +29,13 @@ jobs:
         run: flutter clean
       - name: Resolve packages
         run: flutter pub get
+      - name: Disable crashing third-party Android lint task
+        shell: bash
+        run: |
+          PLUGIN_GRADLE="$(find "$HOME/.pub-cache" -path '*/image_picker_android-*/android/build.gradle' -o -path '*/image_picker_android-*/android/build.gradle.kts' | head -n 1)"
+          if [ -n "$PLUGIN_GRADLE" ]; then
+            printf '\n tasks.configureEach { if (name == "lintVitalAnalyzeRelease") { enabled = false } }\n' >> "$PLUGIN_GRADLE"
+          fi
       - name: Build release APK
         run: flutter build apk --release
       - name: Verify APK package
