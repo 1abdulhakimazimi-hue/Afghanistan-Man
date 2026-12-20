@@ -277,8 +277,12 @@ class AdminPanelPage extends StatelessWidget {
        title:Text('${r['target_type']} — ${r['reason']}'),
        subtitle:Text('وضعیت: ${r['status']}'),
        trailing:PopupMenuButton<String>(onSelected:(v)async{
+        if(v=='removed') {
+         final table=switch(r['target_type']) {'post'=>'posts','video'=>'videos','listing'=>'listings','message'=>'messages',_=>null};
+         if(table!=null) await db.from(table).delete().eq('id',r['target_id']);
+        }
         await db.from('moderation_reports').update({'status':v,'reviewed_by':user.id,'reviewed_at':DateTime.now().toUtc().toIso8601String()}).eq('id',r['id']);
-       },itemBuilder:(_)=>const [PopupMenuItem(value:'reviewing',child:Text('در حال بررسی')),PopupMenuItem(value:'approved',child:Text('تأیید')),PopupMenuItem(value:'removed',child:Text('حذف‌شده')),PopupMenuItem(value:'rejected',child:Text('رد گزارش'))]),
+       },itemBuilder:(_)=>const [PopupMenuItem(value:'reviewing',child:Text('در حال بررسی')),PopupMenuItem(value:'approved',child:Text('تأیید')),PopupMenuItem(value:'removed',child:Text('حذف محتوا')),PopupMenuItem(value:'rejected',child:Text('رد گزارش'))]),
       ))).toList());
      }));
    });
