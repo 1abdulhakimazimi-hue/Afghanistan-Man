@@ -38,6 +38,10 @@ class E2eeService {
     final pair = await _localKeyPair(userId);
     final publicKey = await pair.extractPublicKey();
     final encoded = base64Encode(publicKey.bytes);
+    final existing = await _db.from('user_public_keys').select('public_key').eq('user_id', userId).maybeSingle();
+    if (existing != null && existing['public_key'] != encoded) {
+      throw Exception('کلید رمزگذاری این حساب روی دستگاه دیگری ثبت شده است؛ برای جلوگیری از خراب‌شدن پیام‌ها، فعلاً یک دستگاه برای هر حساب پشتیبانی می‌شود.');
+    }
     await _db.from('user_public_keys').upsert({
       'user_id': userId,
       'public_key': encoded,
