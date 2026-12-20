@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
+import 'call_page.dart';
 
 const blue=Color(0xFF1769AA), ink=Color(0xFF10243A), muted=Color(0xFF718096);
 final db=Supabase.instance.client;
@@ -97,24 +98,60 @@ class MessagesPage extends StatelessWidget{
   return FutureBuilder<List<Map<String,dynamic>>>(future:db.from('profiles').select('id,display_name').neq('id',user.id),builder:(context,s){
    if(s.hasError)return Center(child:Text('خطا: '+s.error.toString()));if(!s.hasData)return const Center(child:CircularProgressIndicator());
    return ListView(children:s.data!.map((p)=>ListTile(leading:const CircleAvatar(child:Icon(Icons.person)),title:Text(p['display_name']??'کاربر'),subtitle:const Text('شروع گفت‌وگوی خصوصی'),onTap:()async{
-    try{final id=await db.rpc('create_direct_conversation',params:{'target_user':p['id']});if(context.mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(id:id.toString(),title:p['display_name']??'گفت‌وگو')));}
+    try{final id=await db.rpc('create_direct_conversation',params:{'target_user':p['id']});if(context.mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatPage(id:id.toString(),title:p['display_name']??'گفت‌وگو',remoteUserId:p['id'].toString())));}
     catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('خطا: '+e.toString())));}
    })).toList());
   });
  }
 }
 class ChatPage extends StatefulWidget{
- final String id,title;const ChatPage({super.key,required this.id,required this.title});
+ final String id,title,remoteUserId;const ChatPage({super.key,required this.id,required this.title,required this.remoteUserId});
  @override State<ChatPage> createState()=>_ChatPageState();
 }
 class _ChatPageState extends State<ChatPage>{
  final text=TextEditingController();
  final recorder=AudioRecorder();
  final player=AudioPlayer();
+ StreamSubscription<List<Map<String,dynamic>>>? callSubscription;
+ final Set<String> handledCallOffers=<String>{};
  bool busy=false,recording=false;
  final Set<String> autoSavedMedia=<String>{};
- @override void dispose(){text.dispose();recorder.dispose();player.dispose();super.dispose();}
+ @override void initState(){super.initState();_watchIncomingCalls();}
+ @override void dispose(){callSubscription?.cancel();text.dispose();recorder.dispose();player.dispose();super.dispose();}
  void note(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
+ void _watchIncomingCalls(){
+  final me=db.auth.currentUser?.id;if(me==null)return;
+  callSubscription=db.from('call_signals').stream(primaryKey:['id']).eq('conversation_id',widget.id).eq('recipient_id',me).listen((rows){
+   for(final row in rows){
+    if(row['event_type']!='offer'||row['sender_id']==me||!handledCallOffers.add(row['id'].toString()))continue;
+    final created=DateTime.tryParse(row['created_at']?.toString()??'');
+    if(created==null||created.isBefore(DateTime.now().toUtc().subtract(const Duration(minutes:2))))continue;
+    WidgetsBinding.instance.addPostFrameCallback((_)=>_promptIncomingCall(row));
+   }
+  });
+ }
+ Future<void> _promptIncomingCall(Map<String,dynamic> row)async{
+  if(!mounted)return;
+  final payload=Map<String,dynamic>.from(row['payload'] as Map? ?? {});
+  final video=payload['video']==true;
+  final accepted=await showDialog<bool>(context:context,barrierDismissible:false,builder:(ctx)=>AlertDialog(
+   title:Text(video?'تماس تصویری ورودی':'تماس صوتی ورودی'),
+   content:Text('کاربر ${widget.title} با تو تماس می‌گیرد.'),
+   actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('رد تماس')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('پاسخ دادن'))],
+  ));
+  final me=db.auth.currentUser?.id;if(me==null)return;
+  if(accepted==true){
+   if(!mounted)return;
+   await Navigator.push(context,MaterialPageRoute(builder:(_)=>CallPage(conversationId:widget.id,remoteUserId:row['sender_id'].toString(),title:widget.title,video:video,incomingOffer:row)));
+  }else{
+   try{await db.from('call_signals').insert({'conversation_id':widget.id,'call_id':row['call_id'],'sender_id':me,'recipient_id':row['sender_id'],'event_type':'reject','payload':{}});}catch(_){ }
+  }
+ }
+ Future<void> _startCall(bool video)async{
+  final me=db.auth.currentUser?.id;if(me==null){note('برای تماس وارد حساب شو.');return;}
+  if(widget.remoteUserId==me){note('تماس با حساب خودت ممکن نیست.');return;}
+  await Navigator.push(context,MaterialPageRoute(builder:(_)=>CallPage(conversationId:widget.id,remoteUserId:widget.remoteUserId,title:widget.title,video:video)));
+ }
  Future<void> _uploadFile(String path,String name,String type,{String body=''})async{
   final u=db.auth.currentUser;if(u==null)return;
   setState(()=>busy=true);
@@ -178,7 +215,7 @@ class _ChatPageState extends State<ChatPage>{
   if(type=='audio')return Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>playVoice(path),icon:const Icon(Icons.play_circle_fill,color:blue)),const Text('پیام صوتی')]);
   return Row(mainAxisSize:MainAxisSize.min,children:[Icon(type=='video'?Icons.videocam:Icons.image,color:blue),const SizedBox(width:6),Flexible(child:Text(m['media_name']??'فایل')),IconButton(tooltip:'ذخیره در گالری',onPressed:()=>saveMedia(path,type,m['media_name'] as String?),icon:const Icon(Icons.download))]);
  }
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title),actions:[IconButton(tooltip:'تماس صوتی',onPressed:()=>_startCall(false),icon:const Icon(Icons.call)),IconButton(tooltip:'تماس تصویری',onPressed:()=>_startCall(true),icon:const Icon(Icons.videocam))]),body:Column(children:[
   Expanded(child:StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('messages').stream(primaryKey:['id']).eq('conversation_id',widget.id).order('created_at'),builder:(context,s){
    if(s.hasError)return Center(child:Text('خطا در دریافت پیام‌ها: ${s.error}'));
    if(!s.hasData)return const Center(child:CircularProgressIndicator());
