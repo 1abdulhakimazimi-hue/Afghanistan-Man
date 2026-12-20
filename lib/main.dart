@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -57,9 +58,37 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int tab = 0;
   static const titles = ['افغانستان من', 'ویدئوها', 'بازار', 'پیام‌ها', 'حساب من'];
+  StreamSubscription<List<Map<String,dynamic>>>? _notificationSubscription;
+  StreamSubscription<AuthState>? _authSubscription;
+  final Set<String> _seenNotificationIds=<String>{};
+  late final DateTime _notificationStart;
 
   @override
-  void initState() { super.initState(); _loadSavedPosts(); }
+  void initState() { super.initState(); _loadSavedPosts(); _watchLiveNotifications(); }
+
+  void _watchLiveNotifications() {
+    final client=Supabase.instance.client;
+    _notificationStart=DateTime.now().toUtc();
+    Future<void> attach(User? user) async {
+      await _notificationSubscription?.cancel();
+      _seenNotificationIds.clear();
+      if(user==null)return;
+      _notificationSubscription=client.from('notifications').stream(primaryKey:['id']).eq('user_id',user.id).listen((rows){
+        for(final row in rows){
+          final id=row['id'].toString();
+          if(!_seenNotificationIds.add(id))continue;
+          final created=DateTime.tryParse(row['created_at']?.toString()??'');
+          if(created==null||!created.isAfter(_notificationStart)||!mounted)continue;
+          _toast('${row['title']??'اعلان تازه'}: ${row['body']??''}');
+        }
+      });
+    }
+    unawaited(attach(client.auth.currentUser));
+    _authSubscription=client.auth.onAuthStateChange.listen((state){unawaited(attach(state.session?.user));});
+  }
+
+  @override
+  void dispose(){_notificationSubscription?.cancel();_authSubscription?.cancel();super.dispose();}
 
   Future<void> _loadSavedPosts() async {
     final prefs = await SharedPreferences.getInstance();
