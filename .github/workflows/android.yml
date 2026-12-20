@@ -19,6 +19,29 @@ jobs:
           channel: stable
       - name: Generate Android platform files
         run: flutter create . --platforms=android --project-name=afghanistan_man
+      - name: Configure Android permissions and WebRTC minimum SDK
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permissions = [
+            '    <uses-permission android:name="android.permission.CAMERA" />',
+            '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+            '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+            '    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />',
+            '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+          ]
+          for item in permissions:
+            if item not in s:
+              s = s.replace("    <application", item + "\\n    <application", 1)
+          p.write_text(s)
+          g = Path("android/app/build.gradle.kts")
+          if g.exists():
+            gs = g.read_text().replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+            g.write_text(gs)
+          PY
       - name: Configure Android release lint workaround
         run: |
           FILE=android/app/build.gradle.kts
