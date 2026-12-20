@@ -23,15 +23,7 @@ jobs:
         run: |
           FILE=android/app/build.gradle.kts
           if [ -f "$FILE" ]; then
-            cat >> "$FILE" <<'EOF'
-
-            android {
-              lint {
-                checkReleaseBuilds = false
-                abortOnError = false
-              }
-            }
-            EOF
+            printf '\nandroid { lint { checkReleaseBuilds = false; abortOnError = false } }\n' >> "$FILE"
           fi
       - name: Clean previous build outputs
         run: flutter clean
