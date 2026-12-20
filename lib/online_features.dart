@@ -128,7 +128,7 @@ class _ProfilePageState extends State<ProfilePage>{
    TextField(controller:pass,obscureText:true,decoration:const InputDecoration(labelText:'رمز عبور')),
    TextButton(onPressed:()=>sd(()=>signup=!signup),child:Text(signup?'ورود به حساب':'ساخت حساب تازه')),
   ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بستن')),FilledButton(onPressed:()async{
-   try{if(signup){final r=await db.auth.signUp(email:email.text.trim(),password:pass.text);if(r.user!=null)await db.from('profiles').upsert({'id':r.user!.id,'display_name':name.text.trim().isEmpty?'کاربر افغانستان من':name.text.trim()});}
+   try{if(signup){final r=await db.auth.signUp(email:email.text.trim(),password:pass.text,data:{'display_name':name.text.trim().isEmpty?'کاربر افغانستان من':name.text.trim()});}
    else{final r=await db.auth.signInWithPassword(email:email.text.trim(),password:pass.text);if(r.user!=null)await db.from('profiles').upsert({'id':r.user!.id,'display_name':'کاربر افغانستان من'});}
    if(ctx.mounted)Navigator.pop(ctx);if(mounted)setState((){});
    }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text('خطا: '+e.toString())));}
