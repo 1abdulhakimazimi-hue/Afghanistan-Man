@@ -23,7 +23,7 @@ jobs:
           channel: stable
       - name: Generate Android platform files
         run: flutter create . --platforms=android --project-name=afghanistan_man
-      - name: Configure Android permissions and WebRTC minimum SDK
+      - name: Configure Android permissions and SDK versions
         shell: bash
         run: |
           python3 - <<'PY'
@@ -45,12 +45,28 @@ jobs:
           if 'android:allowBackup=' not in s:
             s = s.replace('<application', '<application android:allowBackup="false"', 1)
           p.write_text(s)
-          g = Path("android/app/build.gradle.kts")
-          if g.exists():
-            gs = g.read_text()
+
+          app = Path("android/app/build.gradle.kts")
+          if app.exists():
+            gs = app.read_text()
             gs = gs.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
             gs = gs.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
-            g.write_text(gs)
+            app.write_text(gs)
+
+          # Some older Flutter plugins hard-code compileSdk 35 in their own
+          # Android library module. Raise those modules to the required API 36.
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          for plugin in ("file_save_directory", "device_info_plus"):
+            for gradle in cache.glob(f"{plugin}-*/android/build.gradle*"):
+              if not gradle.is_file():
+                continue
+              gs = gradle.read_text()
+              gs = gs.replace("compileSdkVersion 35", "compileSdkVersion 36")
+              gs = gs.replace("compileSdkVersion = 35", "compileSdkVersion = 36")
+              gs = gs.replace("compileSdk 35", "compileSdk 36")
+              gs = gs.replace("compileSdk = 35", "compileSdk = 36")
+              gradle.write_text(gs)
+              print(f"Updated {gradle}")
           PY
       - name: Configure Android release lint workaround
         run: |
