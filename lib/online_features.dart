@@ -3,6 +3,7 @@ import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:gal/gal.dart';
 import 'package:http/http.dart' as http;
+import 'package:file_save_directory/file_save_directory.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -196,16 +197,20 @@ class _ChatPageState extends State<ChatPage>{
  }
  Future<void> saveMedia(String objectPath,String type,[String? originalName])async{
   try{
-   final allowed=await Gal.requestAccess();
-   if(!allowed)throw Exception('اجازه ذخیره در گالری داده نشد');
    final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);
    final response=await http.get(Uri.parse(url));
    if(response.statusCode!=200)throw Exception('دریافت فایل ناموفق بود');
-   final ext=(originalName!=null&&originalName.contains('.'))?originalName.split('.').last:(type=='video'?'mp4':type=='audio'?'m4a':'jpg');
+   if(type=='audio'){
+    await FileSaveDirectory.instance.saveFile(fileName:originalName??'پیام-صوتی.m4a',fileBytes:response.bodyBytes,location:SaveLocation.music,openAfterSave:false);
+    note('پیام صوتی در پوشه موسیقی گوشی ذخیره شد.');
+    return;
+   }
+   final allowed=await Gal.requestAccess();
+   if(!allowed)throw Exception('اجازه ذخیره در گالری داده نشد');
+   final ext=(originalName!=null&&originalName.contains('.'))?originalName.split('.').last:(type=='video'?'mp4':'jpg');
    final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
    await File(path).writeAsBytes(response.bodyBytes);
    if(type=='video')await Gal.putVideo(path);else if(type=='image')await Gal.putImage(path);
-   else {note('پیام صوتی دریافت شد؛ ذخیره مستقیم صدا در گالری توسط این نسخه پشتیبانی نمی‌شود.');return;}
    note('فایل در گالری گوشی ذخیره شد.');
   }catch(e){note('ذخیره در گالری ناموفق بود: $e');}
  }
@@ -224,7 +229,7 @@ class _ChatPageState extends State<ChatPage>{
     for(final m in s.data!) {
      final mediaPath=m['media_url'] as String?;
      final mediaType=m['media_type'] as String?;
-     if(m['sender_id']!=me && mediaPath!=null && (mediaType=='image'||mediaType=='video') && autoSavedMedia.add(mediaPath)) {
+     if(m['sender_id']!=me && mediaPath!=null && (mediaType=='image'||mediaType=='video'||mediaType=='audio') && autoSavedMedia.add(mediaPath)) {
       saveMedia(mediaPath,mediaType!,m['media_name'] as String?);
      }
     }
