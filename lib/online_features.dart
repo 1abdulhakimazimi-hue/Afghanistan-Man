@@ -192,8 +192,7 @@ class _ChatPageState extends State<ChatPage>{
   try{
    if(type=='image'||type=='video'){
     await _ensureNsfwReady();
-    await _ensureNsfwReady();
-   final scan=await NsfwDetector.instance.scanFile(path);
+    final scan=await NsfwDetector.instance.scanFile(path);
     if(scan.status!=ScanStatus.completed)throw Exception('تشخیص خودکار آماده نشد؛ رسانه ارسال نشد.');
     if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':u.id,'media_type':type,'media_name':name,'confidence':scan.topConfidence,'action':'blocked'});note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
    }
@@ -271,6 +270,7 @@ class _ChatPageState extends State<ChatPage>{
    final ext=originalName.contains('.')?originalName.split('.').last:(type=='video'?'mp4':'jpg');
    final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
    await File(path).writeAsBytes(bytes);
+   await _ensureNsfwReady();
    final scan=await NsfwDetector.instance.scanFile(path);
    if(scan.status!=ScanStatus.completed)throw Exception('تشخیص خودکار آماده نشد؛ رسانه ذخیره نشد.');
    if(scan.isNsfw){
