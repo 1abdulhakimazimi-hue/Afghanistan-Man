@@ -284,7 +284,7 @@ class _CallPageState extends State<CallPage> {
                           height: 160,
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(16),
-                            child: RTCVideoView(_localRenderer, mirror: true),
+                            child: _ready ? RTCVideoView(_localRenderer, mirror: true) : const SizedBox.shrink(),
                           ),
                         ),
                       ],
