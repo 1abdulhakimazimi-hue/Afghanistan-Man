@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const AfghanistanManApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const AfghanistanManApp());
+}
 
 const navy = Color(0xFF102A43);
 const blue = Color(0xFF1769AA);
@@ -36,7 +40,28 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int tab = 0;
+  bool postsLoaded = false;
   final List<String> titles = ['افغانستان من', 'ویدئوهای کوتاه', 'بازار افغانستان', 'پیام‌ها', 'حساب کاربری'];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedPosts();
+  }
+
+  Future<void> _loadSavedPosts() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('afghanistan_man_posts');
+    if (!mounted) return;
+    if (saved != null) {
+      setState(() {
+        FeedPage.posts
+          ..clear()
+          ..addAll(saved);
+      });
+    }
+    setState(() => postsLoaded = true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -102,7 +127,9 @@ class _MainShellState extends State<MainShell> {
     controller.dispose();
     if (result != null && result.isNotEmpty && mounted) {
       setState(() => FeedPage.posts.insert(0, result));
-      _message('مطلب در همین گوشی به فهرست نمایشی اضافه شد؛ برای نشر عمومی باید سرور وصل شود.');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('afghanistan_man_posts', FeedPage.posts);
+      _message('مطلب در گوشی ذخیره شد و پس از بازکردن دوباره برنامه باقی می‌ماند. برای نمایش به دیگران هنوز سرور لازم است.');
     }
   }
 }
