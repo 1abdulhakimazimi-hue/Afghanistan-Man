@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -33,6 +34,7 @@ class _CallPageState extends State<CallPage> {
   final List<RTCIceCandidate> _pendingIce = [];
   final Set<String> _handled = {};
   bool _ready = false;
+  late final String _callId = widget.incomingOffer?['call_id']?.toString() ?? _makeUuid();
   bool _muted = false;
   bool _cameraOff = false;
   bool _finished = false;
@@ -42,6 +44,15 @@ class _CallPageState extends State<CallPage> {
   void initState() {
     super.initState();
     _start();
+  }
+
+  String _makeUuid() {
+    final random = Random.secure();
+    final b = List<int>.generate(16, (_) => random.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final h = b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0,8)}-${h.substring(8,12)}-${h.substring(12,16)}-${h.substring(16,20)}-${h.substring(20)}';
   }
 
   Future<void> _start() async {
@@ -129,7 +140,7 @@ class _CallPageState extends State<CallPage> {
     _signals = _db
         .from('call_signals')
         .stream(primaryKey: ['id'])
-        .eq('conversation_id', widget.conversationId)
+        .eq('call_id', _callId)
         .listen((rows) async {
       for (final row in rows) {
         final id = row['id'].toString();
@@ -157,7 +168,7 @@ class _CallPageState extends State<CallPage> {
           payload['sdpMid'] as String?,
           payload['sdpMLineIndex'] as int?,
         );
-        if (peer.getRemoteDescription() != null) {
+        if (await peer.getRemoteDescription() != null) {
           await peer.addCandidate(candidate);
         } else {
           _pendingIce.add(candidate);
@@ -188,6 +199,7 @@ class _CallPageState extends State<CallPage> {
     if (me == null) return;
     await _db.from('call_signals').insert({
       'conversation_id': widget.conversationId,
+      'call_id': _callId,
       'sender_id': me,
       'recipient_id': widget.remoteUserId,
       'event_type': type,
