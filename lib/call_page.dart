@@ -55,16 +55,27 @@ class _CallPageState extends State<CallPage> {
     return '${h.substring(0,8)}-${h.substring(8,12)}-${h.substring(12,16)}-${h.substring(16,20)}-${h.substring(20)}';
   }
 
+  List<Map<String, dynamic>> _iceServers() {
+    final servers = <Map<String, dynamic>>[
+      {'urls': 'stun:stun.l.google.com:19302'},
+      {'urls': 'stun:stun1.l.google.com:19302'},
+    ];
+    const turnUrl = String.fromEnvironment('TURN_URL');
+    const turnUser = String.fromEnvironment('TURN_USERNAME');
+    const turnPassword = String.fromEnvironment('TURN_PASSWORD');
+    if (turnUrl.isNotEmpty && turnUser.isNotEmpty && turnPassword.isNotEmpty) {
+      servers.add({'urls': turnUrl, 'username': turnUser, 'credential': turnPassword});
+    }
+    return servers;
+  }
+
   Future<void> _start() async {
     try {
       await _localRenderer.initialize();
       await _remoteRenderer.initialize();
       _peer = await createPeerConnection({
         'sdpSemantics': 'unified-plan',
-        'iceServers': [
-          {'urls': 'stun:stun.l.google.com:19302'},
-          {'urls': 'stun:stun1.l.google.com:19302'},
-        ],
+        'iceServers': _iceServers(),
       });
 
       _peer!.onIceCandidate = (candidate) {
