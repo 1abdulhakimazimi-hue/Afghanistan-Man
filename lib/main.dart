@@ -59,7 +59,7 @@ class _MainShellState extends State<MainShell> {
   int tab = 0;
   static const titles = ['افغانستان من', 'ویدئوها', 'بازار', 'پیام‌ها', 'حساب من'];
   StreamSubscription<List<Map<String,dynamic>>>? _notificationSubscription;
-  StreamSubscription<AuthState>? _authSubscription;
+  StreamSubscription<dynamic>? _authSubscription;
   final Set<String> _seenNotificationIds=<String>{};
   late final DateTime _notificationStart;
 
@@ -69,7 +69,7 @@ class _MainShellState extends State<MainShell> {
   void _watchLiveNotifications() {
     final client=Supabase.instance.client;
     _notificationStart=DateTime.now().toUtc();
-    Future<void> attach(User? user) async {
+    Future<void> attach(dynamic user) async {
       await _notificationSubscription?.cancel();
       _seenNotificationIds.clear();
       if(user==null)return;
