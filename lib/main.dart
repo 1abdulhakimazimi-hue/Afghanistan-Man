@@ -228,7 +228,7 @@ class FeedPage extends StatelessWidget {
         builder: (context, snapshot) {
           if (snapshot.hasError) return const Text('دریافت مطالب آنلاین ناموفق بود.');
           if (!snapshot.hasData) return const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()));
-          return Column(children: snapshot.data!.map((row) => PostCard(text: row['body'] as String? ?? '')).toList());
+          return Column(children: snapshot.data!.map((row) => PostCard(text: row['body'] as String? ?? '', id: row['id'] as String?)).toList());
         },
       ),
       ...posts.map((p) => PostCard(text: p)),
@@ -261,12 +261,34 @@ class QuickTile extends StatelessWidget {
 
 class PostCard extends StatefulWidget {
   final String text;
-  const PostCard({super.key, required this.text});
+  final String? id;
+  const PostCard({super.key, required this.text, this.id});
   @override
   State<PostCard> createState() => _PostCardState();
 }
 class _PostCardState extends State<PostCard> {
   bool liked = false;
+  Future<void> _report() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null || widget.id == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای گزارش مطلب وارد حساب شو.')));
+      return;
+    }
+    final reason = TextEditingController();
+    final value = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('گزارش مطلب'),
+      content: TextField(controller: reason, maxLines: 3, decoration: const InputDecoration(hintText: 'دلیل گزارش را بنویس')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')), FilledButton(onPressed: () => Navigator.pop(ctx, reason.text.trim()), child: const Text('ارسال گزارش'))],
+    ));
+    reason.dispose();
+    if (value == null || value.isEmpty) return;
+    try {
+      await Supabase.instance.client.from('moderation_reports').insert({'reporter_id': user.id, 'target_type': 'post', 'target_id': widget.id, 'reason': value});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('گزارش به مدیر ارسال شد.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ارسال گزارش ناموفق بود: $e')));
+    }
+  }
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 11), padding: const EdgeInsets.all(15),
@@ -294,6 +316,7 @@ class _PostCardState extends State<PostCard> {
         const Spacer(),
         TextButton.icon(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نظرها پس از اتصال سرور فعال می‌شوند.'))),
           icon: const Icon(Icons.mode_comment_outlined, size: 18, color: muted), label: const Text('نظر', style: TextStyle(fontSize: 11, color: muted))),
+        if (id != null) IconButton(tooltip: 'گزارش مطلب', onPressed: _report, icon: const Icon(Icons.flag_outlined, size: 18, color: muted)),
         IconButton(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اشتراک‌گذاری آنلاین در نسخه بعدی فعال می‌شود.'))),
           icon: const Icon(Icons.share_outlined, size: 18, color: muted)),
       ]),
