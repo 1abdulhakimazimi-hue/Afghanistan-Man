@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'package:record/record.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:gal/gal.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -104,15 +108,87 @@ class ChatPage extends StatefulWidget{
  @override State<ChatPage> createState()=>_ChatPageState();
 }
 class _ChatPageState extends State<ChatPage>{
- final text=TextEditingController();bool busy=false;
- @override void dispose(){text.dispose();super.dispose();}
- Future<void> send()async{final u=db.auth.currentUser,b=text.text.trim();if(u==null||b.isEmpty||busy)return;setState(()=>busy=true);try{await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':b});text.clear();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}}
+ final text=TextEditingController();
+ final recorder=AudioRecorder();
+ final player=AudioPlayer();
+ bool busy=false,recording=false;
+ @override void dispose(){text.dispose();recorder.dispose();player.dispose();super.dispose();}
+ void note(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
+ Future<void> _uploadFile(String path,String name,String type,{String body=''})async{
+  final u=db.auth.currentUser;if(u==null)return;
+  setState(()=>busy=true);
+  try{
+   final objectPath='\${u.id}/\${DateTime.now().microsecondsSinceEpoch}_$name';
+   await db.storage.from('afm-chat-media').upload(objectPath,File(path));
+   await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':body.isEmpty?(type=='audio'?'پیام صوتی':'فایل رسانه‌ای'):body,'media_url':objectPath,'media_type':type,'media_name':name});
+  }catch(e){note('ارسال فایل ناموفق بود: $e');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> attach(bool video)async{
+  if(db.auth.currentUser==null){note('ابتدا وارد حساب شو.');return;}
+  final x=video?await ImagePicker().pickVideo(source:ImageSource.gallery):await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:82);
+  if(x!=null)await _uploadFile(x.path,x.name,video?'video':'image');
+ }
+ Future<void> toggleRecording()async{
+  if(busy)return;
+  if(!recording){
+   try{
+    if(!await recorder.hasPermission()){note('اجازه استفاده از میکروفون داده نشد.');return;}
+    final path='\${Directory.systemTemp.path}/afm_voice_\${DateTime.now().microsecondsSinceEpoch}.m4a';
+    await recorder.start(const RecordConfig(encoder:AudioEncoder.aacLc),path:path);
+    setState(()=>recording=true);
+   }catch(e){note('شروع ضبط صدا ناموفق بود: $e');}
+  }else{
+   try{
+    final path=await recorder.stop();setState(()=>recording=false);
+    if(path!=null)await _uploadFile(path,'voice_\${DateTime.now().millisecondsSinceEpoch}.m4a','audio');
+   }catch(e){note('ارسال پیام صوتی ناموفق بود: $e');}
+  }
+ }
+ Future<void> send()async{
+  final u=db.auth.currentUser,b=text.text.trim();if(u==null||b.isEmpty||busy)return;
+  setState(()=>busy=true);
+  try{await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':b});text.clear();}
+  catch(e){note('ارسال پیام ناموفق بود: $e');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> playVoice(String objectPath)async{
+  try{final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);await player.stop();await player.play(UrlSource(url));}
+  catch(e){note('پخش پیام صوتی ناموفق بود: $e');}
+ }
+ Future<void> saveMedia(String objectPath,String type)async{
+  try{
+   final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);
+   final response=await http.get(Uri.parse(url));
+   if(response.statusCode!=200)throw Exception('دریافت فایل ناموفق بود');
+   final ext=type=='video'?'mp4':type=='audio'?'m4a':'jpg';
+   final path='\${Directory.systemTemp.path}/afm_save_\${DateTime.now().microsecondsSinceEpoch}.$ext';
+   await File(path).writeAsBytes(response.bodyBytes);
+   if(type=='video')await Gal.putVideo(path);else if(type=='image')await Gal.putImage(path);
+   else {note('پیام صوتی دریافت شد؛ ذخیره مستقیم صدا در گالری توسط این نسخه پشتیبانی نمی‌شود.');return;}
+   note('فایل در گالری گوشی ذخیره شد.');
+  }catch(e){note('ذخیره در گالری ناموفق بود: $e');}
+ }
+ Widget _messageMedia(Map<String,dynamic> m){
+  final path=m['media_url'] as String?,type=m['media_type'] as String?;
+  if(path==null||type==null)return Text(m['body']??'');
+  if(type=='audio')return Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>playVoice(path),icon:const Icon(Icons.play_circle_fill,color:blue)),const Text('پیام صوتی')]);
+  return Row(mainAxisSize:MainAxisSize.min,children:[Icon(type=='video'?Icons.videocam:Icons.image,color:blue),const SizedBox(width:6),Flexible(child:Text(m['media_name']??'فایل')),IconButton(tooltip:'ذخیره در گالری',onPressed:()=>saveMedia(path,type),icon:const Icon(Icons.download))]);
+ }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[
   Expanded(child:StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('messages').stream(primaryKey:['id']).eq('conversation_id',widget.id).order('created_at'),builder:(context,s){
+   if(s.hasError)return Center(child:Text('خطا در دریافت پیام‌ها: \${s.error}'));
    if(!s.hasData)return const Center(child:CircularProgressIndicator());
-   final me=db.auth.currentUser?.id;return ListView(children:s.data!.map((m)=>Align(alignment:m['sender_id']==me?Alignment.centerLeft:Alignment.centerRight,child:Container(margin:const EdgeInsets.all(5),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),child:Text(m['body']??'')))).toList());
+   final me=db.auth.currentUser?.id;
+   return ListView(children:s.data!.map((m)=>Align(alignment:m['sender_id']==me?Alignment.centerLeft:Alignment.centerRight,child:Container(margin:const EdgeInsets.all(5),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),child:_messageMedia(m)))).toList());
   })),
-  SafeArea(child:Row(children:[Expanded(child:Padding(padding:const EdgeInsets.all(8),child:TextField(controller:text,decoration:const InputDecoration(hintText:'پیام بنویس...')))),IconButton(onPressed:busy?null:send,icon:const Icon(Icons.send,color:blue))]))
+  SafeArea(child:Row(children:[
+   IconButton(tooltip:'عکس',onPressed:busy?null:()=>attach(false),icon:const Icon(Icons.image,color:blue)),
+   IconButton(tooltip:'ویدئو',onPressed:busy?null:()=>attach(true),icon:const Icon(Icons.video_library,color:blue)),
+   IconButton(tooltip:recording?'پایان ضبط و ارسال':'ضبط پیام صوتی',onPressed:busy?null:toggleRecording,icon:Icon(recording?Icons.stop_circle:Icons.mic,color:recording?Colors.red:blue)),
+   Expanded(child:Padding(padding:const EdgeInsets.all(8),child:TextField(controller:text,decoration:const InputDecoration(hintText:'پیام بنویس...')))),
+   IconButton(onPressed:busy?null:send,icon:const Icon(Icons.send,color:blue))
+  ]))
  ]));
 }
 
