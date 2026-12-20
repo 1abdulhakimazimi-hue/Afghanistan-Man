@@ -317,24 +317,78 @@ class AdminPanelPage extends StatelessWidget {
    builder:(context,role){
     if(!role.hasData)return const Scaffold(body:Center(child:CircularProgressIndicator()));
     if(role.data?['role']!='admin')return const Scaffold(body:Center(child:Text('این بخش فقط برای مدیر اصلی برنامه است.')));
-    return Scaffold(appBar:AppBar(title:const Text('پنل مدیریت')),body:StreamBuilder<List<Map<String,dynamic>>>(
-     stream:db.from('moderation_reports').stream(primaryKey:['id']).order('created_at',ascending:false),
-     builder:(context,s){
-      if(s.hasError)return Center(child:Text('خطا: ${s.error}'));
-      if(!s.hasData)return const Center(child:CircularProgressIndicator());
-      if(s.data!.isEmpty)return const Center(child:Text('گزارش بررسی‌نشده وجود ندارد.'));
-      return ListView(children:s.data!.map((r)=>Card(margin:const EdgeInsets.all(8),child:ListTile(
-       title:Text('${r['target_type']} — ${r['reason']}'),
-       subtitle:Text('وضعیت: ${r['status']}'),
-       trailing:PopupMenuButton<String>(onSelected:(v)async{
-        if(v=='removed') {
-         final table=switch(r['target_type']) {'post'=>'posts','video'=>'videos','listing'=>'listings','message'=>'messages',_=>null};
-         if(table!=null) await db.from(table).delete().eq('id',r['target_id']);
-        }
-        await db.from('moderation_reports').update({'status':v,'reviewed_by':user.id,'reviewed_at':DateTime.now().toUtc().toIso8601String()}).eq('id',r['id']);
-       },itemBuilder:(_)=>const [PopupMenuItem(value:'reviewing',child:Text('در حال بررسی')),PopupMenuItem(value:'approved',child:Text('تأیید')),PopupMenuItem(value:'removed',child:Text('حذف محتوا')),PopupMenuItem(value:'rejected',child:Text('رد گزارش'))]),
-      ))).toList());
-     }));
+    return DefaultTabController(length:2,child:Scaffold(
+     appBar:AppBar(title:const Text('پنل مدیریت'),bottom:const TabBar(tabs:[
+      Tab(icon:Icon(Icons.flag_outlined),text:'گزارش‌ها'),
+      Tab(icon:Icon(Icons.people_outline),text:'کاربران'),
+     ])),
+     body:TabBarView(children:[_AdminReportsView(adminId:user.id),_AdminUsersView(adminId:user.id)]),
+    ));
    });
  }
+}
+
+class _AdminReportsView extends StatelessWidget {
+ final String adminId;
+ const _AdminReportsView({required this.adminId});
+ @override Widget build(BuildContext context)=>StreamBuilder<List<Map<String,dynamic>>>(
+  stream:db.from('moderation_reports').stream(primaryKey:['id']).order('created_at',ascending:false),
+  builder:(context,s){
+   if(s.hasError)return Center(child:Text('خطا: ${s.error}'));
+   if(!s.hasData)return const Center(child:CircularProgressIndicator());
+   if(s.data!.isEmpty)return const Center(child:Text('گزارش بررسی‌نشده وجود ندارد.'));
+   return ListView(children:s.data!.map((r)=>Card(margin:const EdgeInsets.all(8),child:ListTile(
+    title:Text('${r['target_type']} — ${r['reason']}'),
+    subtitle:Text('وضعیت: ${r['status']}'),
+    trailing:PopupMenuButton<String>(onSelected:(v)async{
+     if(v=='removed') {
+      final table=switch(r['target_type']) {'post'=>'posts','video'=>'videos','listing'=>'listings','message'=>'messages',_=>null};
+      if(table!=null) await db.from(table).delete().eq('id',r['target_id']);
+     }
+     await db.from('moderation_reports').update({'status':v,'reviewed_by':adminId,'reviewed_at':DateTime.now().toUtc().toIso8601String()}).eq('id',r['id']);
+    },itemBuilder:(_)=>const [
+     PopupMenuItem(value:'reviewing',child:Text('در حال بررسی')),
+     PopupMenuItem(value:'approved',child:Text('تأیید')),
+     PopupMenuItem(value:'removed',child:Text('حذف محتوا')),
+     PopupMenuItem(value:'rejected',child:Text('رد گزارش')),
+    ]),
+   ))).toList());
+  });
+
+class _AdminUsersView extends StatelessWidget {
+ final String adminId;
+ const _AdminUsersView({required this.adminId});
+ @override Widget build(BuildContext context)=>StreamBuilder<List<Map<String,dynamic>>>(
+  stream:db.from('profiles').stream(primaryKey:['id']).order('created_at',ascending:false),
+  builder:(context,s){
+   if(s.hasError)return Center(child:Text('خطا در کاربران: ${s.error}'));
+   if(!s.hasData)return const Center(child:CircularProgressIndicator());
+   if(s.data!.isEmpty)return const Center(child:Text('هنوز کاربری ثبت‌نام نکرده است.'));
+   return ListView(children:s.data!.map((p)=>Card(margin:const EdgeInsets.symmetric(horizontal:10,vertical:5),child:ListTile(
+    leading:CircleAvatar(child:Icon(p['role']=='admin'?Icons.admin_panel_settings:Icons.person)),
+    title:Text(p['display_name']??'کاربر'),
+    subtitle:Text('${p['role']=='admin'?'مدیر':'کاربر'} • ${p['is_suspended']==true?'حساب تعلیق شده':'فعال'}\nشناسه: ${p['id']}'),
+    isThreeLine:true,
+    trailing:PopupMenuButton<String>(onSelected:(v)async{
+     if(p['id']==adminId&&(v=='suspend'||v=='user')){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نمی‌توانی دسترسی مدیر اصلی خودت را حذف کنی.')));
+      return;
+     }
+     if(v=='suspend'){
+      await db.from('profiles').update({'is_suspended':true,'suspension_reason':'محدودیت توسط مدیر','suspended_at':DateTime.now().toUtc().toIso8601String()}).eq('id',p['id']);
+     }else if(v=='restore'){
+      await db.from('profiles').update({'is_suspended':false,'suspension_reason':null,'suspended_at':null}).eq('id',p['id']);
+     }else if(v=='admin'){
+      await db.from('profiles').update({'role':'admin'}).eq('id',p['id']);
+     }else if(v=='user'){
+      await db.from('profiles').update({'role':'user'}).eq('id',p['id']);
+     }
+    },itemBuilder:(_)=>[
+     if(p['is_suspended']==true)const PopupMenuItem(value:'restore',child:Text('رفع تعلیق')),
+     if(p['is_suspended']!=true)const PopupMenuItem(value:'suspend',child:Text('تعلیق حساب')),
+     if(p['role']!='admin')const PopupMenuItem(value:'admin',child:Text('تبدیل به مدیر')),
+     if(p['role']=='admin'&&p['id']!=adminId)const PopupMenuItem(value:'user',child:Text('تبدیل به کاربر عادی')),
+    ]),
+   ))).toList());
+  });
 }
