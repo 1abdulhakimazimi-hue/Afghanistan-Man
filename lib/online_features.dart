@@ -328,12 +328,13 @@ class AdminPanelPage extends StatelessWidget {
    builder:(context,role){
     if(!role.hasData)return const Scaffold(body:Center(child:CircularProgressIndicator()));
     if(role.data?['role']!='admin')return const Scaffold(body:Center(child:Text('این بخش فقط برای مدیر اصلی برنامه است.')));
-    return DefaultTabController(length:2,child:Scaffold(
+    return DefaultTabController(length:3,child:Scaffold(
      appBar:AppBar(title:const Text('پنل مدیریت'),bottom:const TabBar(tabs:[
       Tab(icon:Icon(Icons.flag_outlined),text:'گزارش‌ها'),
       Tab(icon:Icon(Icons.people_outline),text:'کاربران'),
+      Tab(icon:Icon(Icons.shield_outlined),text:'تشخیص خودکار'),
      ])),
-     body:TabBarView(children:[_AdminReportsView(adminId:user.id),_AdminUsersView(adminId:user.id)]),
+     body:TabBarView(children:[_AdminReportsView(adminId:user.id),_AdminUsersView(adminId:user.id),const _AutoModerationView()]),
     ));
    });
  }
@@ -401,5 +402,26 @@ class _AdminUsersView extends StatelessWidget {
      if(p['role']=='admin'&&p['id']!=adminId)const PopupMenuItem(value:'user',child:Text('تبدیل به کاربر عادی')),
     ]),
    ))).toList());
+  });
+}
+
+
+class _AutoModerationView extends StatelessWidget {
+ const _AutoModerationView();
+ @override Widget build(BuildContext context)=>StreamBuilder<List<Map<String,dynamic>>>(
+  stream:db.from('moderation_events').stream(primaryKey:['id']).order('created_at',ascending:false),
+  builder:(context,s){
+   if(s.hasError)return Center(child:Text('خطا: ${s.error}'));
+   if(!s.hasData)return const Center(child:CircularProgressIndicator());
+   if(s.data!.isEmpty)return const Center(child:Text('هنوز موردی توسط تشخیص خودکار مسدود نشده است.'));
+   return ListView(children:s.data!.map((e){
+    final confidence=(e['confidence'] as num?)?.toStringAsFixed(2)??'نامشخص';
+    return Card(margin:const EdgeInsets.symmetric(horizontal:10,vertical:5),child:ListTile(
+     leading:const Icon(Icons.gpp_bad_outlined,color:Colors.deepOrange),
+     title:Text('${e['media_type']=='video'?'ویدئو':'تصویر'} مسدود شد'),
+     subtitle:Text('${e['media_name']}\nدرجه تشخیص: $confidence • شناسه کاربر: ${e['user_id']}'),
+     isThreeLine:true,
+    ));
+   }).toList());
   });
 }
