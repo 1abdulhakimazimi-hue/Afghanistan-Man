@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:gal/gal.dart';
@@ -10,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'call_page.dart';
 import 'package:nsfw_detect/nsfw_detect.dart';
+import 'e2ee_service.dart';
 
 const blue=Color(0xFF1769AA), ink=Color(0xFF10243A), muted=Color(0xFF718096);
 final db=Supabase.instance.client;
@@ -116,13 +118,24 @@ class _ChatPageState extends State<ChatPage>{
  final text=TextEditingController();
  final recorder=AudioRecorder();
  final player=AudioPlayer();
+ final e2ee=E2eeService();
+ bool encryptionReady=false;
  StreamSubscription<List<Map<String,dynamic>>>? callSubscription;
  final Set<String> handledCallOffers=<String>{};
  bool busy=false,recording=false;
  final Set<String> autoSavedMedia=<String>{};
- @override void initState(){super.initState();_watchIncomingCalls();}
+ @override void initState(){super.initState();_watchIncomingCalls();_prepareEncryption();}
  @override void dispose(){callSubscription?.cancel();text.dispose();recorder.dispose();player.dispose();super.dispose();}
  void note(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
+ Future<void> _prepareEncryption()async{
+  final user=db.auth.currentUser;if(user==null)return;
+  try{await e2ee.ensurePublished(user.id);await e2ee.peerFingerprint(widget.remoteUserId);if(mounted)setState(()=>encryptionReady=true);}
+  catch(e){if(mounted){setState(()=>encryptionReady=false);note('برای رمزگذاری، طرف مقابل باید یک‌بار وارد همین گفت‌وگو شود.');}}
+ }
+ Future<void> _showPeerFingerprint()async{
+  try{final value=await e2ee.peerFingerprint(widget.remoteUserId);if(!mounted)return;showDialog(context:context,builder:(ctx)=>AlertDialog(title:const Text('اثر انگشت کلید امنیتی'),content:SelectableText(value),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بستن'))]));}
+  catch(e){note(e.toString());}
+ }
  void _watchIncomingCalls(){
   final me=db.auth.currentUser?.id;if(me==null)return;
   callSubscription=db.from('call_signals').stream(primaryKey:['id']).eq('conversation_id',widget.id).eq('recipient_id',me).listen((rows){
@@ -164,9 +177,10 @@ class _ChatPageState extends State<ChatPage>{
     final scan=await NsfwDetector.instance.scanFile(path);
     if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':u.id,'media_type':type,'media_name':name,'confidence':scan.topConfidence,'action':'blocked'});note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
    }
-   final objectPath='${u.id}/${DateTime.now().microsecondsSinceEpoch}_$name';
-   await db.storage.from('afm-chat-media').upload(objectPath,File(path));
-   await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':body.isEmpty?(type=='audio'?'پیام صوتی':'فایل رسانه‌ای'):body,'media_url':objectPath,'media_type':type,'media_name':name});
+   final encrypted=await e2ee.encryptBytes(localId:u.id,peerId:widget.remoteUserId,conversationId:widget.id,plaintext:await File(path).readAsBytes());
+   final objectPath='${u.id}/${DateTime.now().microsecondsSinceEpoch}_$name.enc';
+   await db.storage.from('afm-chat-media').uploadBinary(objectPath,Uint8List.fromList(encrypted.bytes));
+   await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':body.isEmpty?'🔒 رسانه رمزگذاری‌شده':body,'media_url':objectPath,'media_type':type,'media_name':name,'nonce':encrypted.nonce,'encryption_version':1,'sender_key_version':1});
   }catch(e){note('ارسال فایل ناموفق بود: $e');}
   finally{if(mounted)setState(()=>busy=false);}
  }
@@ -194,44 +208,79 @@ class _ChatPageState extends State<ChatPage>{
  Future<void> send()async{
   final u=db.auth.currentUser,b=text.text.trim();if(u==null||b.isEmpty||busy)return;
   setState(()=>busy=true);
-  try{await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':b});text.clear();}
-  catch(e){note('ارسال پیام ناموفق بود: $e');}
+  try{
+   final encrypted=await e2ee.encryptText(localId:u.id,peerId:widget.remoteUserId,conversationId:widget.id,plaintext:b);
+   await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':'🔒 پیام رمزگذاری‌شده','ciphertext':encrypted.ciphertext,'nonce':encrypted.nonce,'encryption_version':1,'sender_key_version':1});
+   text.clear();
+  }catch(e){note('پیام رمزگذاری یا ارسال نشد: $e');}
   finally{if(mounted)setState(()=>busy=false);}
  }
- Future<void> playVoice(String objectPath)async{
-  try{final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);await player.stop();await player.play(UrlSource(url));}
-  catch(e){note('پخش پیام صوتی ناموفق بود: $e');}
+ Future<List<int>> _downloadDecrypted(Map<String,dynamic> message)async{
+  final me=db.auth.currentUser?.id;if(me==null)throw Exception('ابتدا وارد حساب شو.');
+  final path=message['media_url'] as String?;
+  final nonce=message['nonce'] as String?;
+  if(path==null||nonce==null)throw Exception('رسانه رمزگذاری نشده یا ناقص است.');
+  final url=await db.storage.from('afm-chat-media').createSignedUrl(path,3600);
+  final response=await http.get(Uri.parse(url));
+  if(response.statusCode!=200)throw Exception('دریافت فایل ناموفق بود.');
+  final sender=message['sender_id'].toString();
+  final peer=sender==me?widget.remoteUserId:sender;
+  return e2ee.decryptBytes(localId:me,peerId:peer,conversationId:widget.id,ciphertext:response.bodyBytes,nonce:nonce);
  }
- Future<void> saveMedia(String objectPath,String type,[String? originalName])async{
+ Future<void> playVoice(Map<String,dynamic> message)async{
   try{
-   final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);
-   final response=await http.get(Uri.parse(url));
-   if(response.statusCode!=200)throw Exception('دریافت فایل ناموفق بود');
+   final bytes=await _downloadDecrypted(message);
+   final path='${Directory.systemTemp.path}/afm_voice_play_${DateTime.now().microsecondsSinceEpoch}.m4a';
+   await File(path).writeAsBytes(bytes);
+   await player.stop();
+   await player.play(DeviceFileSource(path));
+  }catch(e){note('پخش پیام صوتی ناموفق بود: $e');}
+ }
+ Future<void> saveMedia(Map<String,dynamic> message)async{
+  try{
+   final type=message['media_type'] as String? ?? '';
+   final originalName=message['media_name'] as String? ?? 'رسانه';
+   final bytes=await _downloadDecrypted(message);
    if(type=='audio'){
-    await FileSaveDirectory.instance.saveFile(fileName:originalName??'پیام-صوتی.m4a',fileBytes:response.bodyBytes,location:SaveLocation.music,openAfterSave:false);
-    note('پیام صوتی در پوشه موسیقی گوشی ذخیره شد.');
+    await FileSaveDirectory.instance.saveFile(fileName:originalName,fileBytes:Uint8List.fromList(bytes),location:SaveLocation.music,openAfterSave:false);
+    note('پیام صوتی رمزگشایی و در پوشه موسیقی ذخیره شد.');
+    return;
+   }
+   final ext=originalName.contains('.')?originalName.split('.').last:(type=='video'?'mp4':'jpg');
+   final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
+   await File(path).writeAsBytes(bytes);
+   final scan=await NsfwDetector.instance.scanFile(path);
+   if(scan.isNsfw){
+    final me=db.auth.currentUser?.id;
+    if(me!=null)await db.from('moderation_events').insert({'user_id':me,'media_type':type,'media_name':originalName,'confidence':scan.topConfidence,'action':'blocked'});
+    await File(path).delete();
+    note('رسانه ورودی دارای محتوای +۱۸ تشخیص شد و در گالری ذخیره نشد.');
     return;
    }
    final allowed=await Gal.requestAccess();
    if(!allowed)throw Exception('اجازه ذخیره در گالری داده نشد');
-   final ext=(originalName!=null&&originalName.contains('.'))?originalName.split('.').last:(type=='video'?'mp4':'jpg');
-   final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
-   await File(path).writeAsBytes(response.bodyBytes);
-   if(type=='video'||type=='image'){
-    final scan=await NsfwDetector.instance.scanFile(path);
-    if(scan.isNsfw){final me=db.auth.currentUser?.id;if(me!=null)await db.from('moderation_events').insert({'user_id':me,'media_type':type,'media_name':originalName??'رسانه ورودی','confidence':scan.topConfidence,'action':'blocked'});await File(path).delete();note('رسانه ورودی دارای محتوای +۱۸ تشخیص شد و در گالری ذخیره نشد.');return;}
-   }
    if(type=='video')await Gal.putVideo(path);else if(type=='image')await Gal.putImage(path);
-   note('فایل در گالری گوشی ذخیره شد.');
-  }catch(e){note('ذخیره در گالری ناموفق بود: $e');}
+   note('رسانه رمزگشایی و در گالری گوشی ذخیره شد.');
+  }catch(e){note('ذخیره رسانه ناموفق بود: $e');}
  }
  Widget _messageMedia(Map<String,dynamic> m){
   final path=m['media_url'] as String?,type=m['media_type'] as String?;
-  if(path==null||type==null)return Text(m['body']??'');
-  if(type=='audio')return Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>playVoice(path),icon:const Icon(Icons.play_circle_fill,color:blue)),const Text('پیام صوتی')]);
-  return Row(mainAxisSize:MainAxisSize.min,children:[Icon(type=='video'?Icons.videocam:Icons.image,color:blue),const SizedBox(width:6),Flexible(child:Text(m['media_name']??'فایل')),IconButton(tooltip:'ذخیره در گالری',onPressed:()=>saveMedia(path,type,m['media_name'] as String?),icon:const Icon(Icons.download))]);
+  if(path!=null&&type!=null){
+   if(type=='audio')return Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>playVoice(m),icon:const Icon(Icons.play_circle_fill,color:blue)),const Text('پیام صوتی رمزگذاری‌شده'),IconButton(tooltip:'ذخیره در موسیقی',onPressed:()=>saveMedia(m),icon:const Icon(Icons.download))]);
+   return Row(mainAxisSize:MainAxisSize.min,children:[Icon(type=='video'?Icons.videocam:Icons.image,color:blue),const SizedBox(width:6),Flexible(child:Text(m['media_name']??'رسانه رمزگذاری‌شده')),IconButton(tooltip:'ذخیره در گالری',onPressed:()=>saveMedia(m),icon:const Icon(Icons.download))]);
+  }
+  final encrypted=m['ciphertext'] as String?;
+  if(encrypted!=null){
+   final me=db.auth.currentUser?.id??'';final sender=m['sender_id'].toString();final peer=sender==me?widget.remoteUserId:sender;
+   return FutureBuilder<String>(future:e2ee.decryptText(localId:me,peerId:peer,conversationId:widget.id,ciphertext:encrypted,nonce:m['nonce'].toString()),builder:(context,s){
+    if(s.hasError)return const Text('این پیام رمزگذاری‌شده باز نشد.');
+    if(!s.hasData)return const Text('در حال رمزگشایی پیام...');
+    return Text(s.data!);
+   });
+  }
+  return Text(m['body']??'');
  }
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title),actions:[IconButton(tooltip:'تماس صوتی',onPressed:()=>_startCall(false),icon:const Icon(Icons.call)),IconButton(tooltip:'تماس تصویری',onPressed:()=>_startCall(true),icon:const Icon(Icons.videocam))]),body:Column(children:[
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title),actions:[IconButton(tooltip:'اثر انگشت کلید رمزگذاری',onPressed:_showPeerFingerprint,icon:const Icon(Icons.verified_user_outlined)),IconButton(tooltip:'تماس صوتی',onPressed:()=>_startCall(false),icon:const Icon(Icons.call)),IconButton(tooltip:'تماس تصویری',onPressed:()=>_startCall(true),icon:const Icon(Icons.videocam))]),body:Column(children:[
   Expanded(child:StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('messages').stream(primaryKey:['id']).eq('conversation_id',widget.id).order('created_at'),builder:(context,s){
    if(s.hasError)return Center(child:Text('خطا در دریافت پیام‌ها: ${s.error}'));
    if(!s.hasData)return const Center(child:CircularProgressIndicator());
@@ -241,7 +290,7 @@ class _ChatPageState extends State<ChatPage>{
      final mediaPath=m['media_url'] as String?;
      final mediaType=m['media_type'] as String?;
      if(m['sender_id']!=me && mediaPath!=null && (mediaType=='image'||mediaType=='video'||mediaType=='audio') && autoSavedMedia.add(mediaPath)) {
-      saveMedia(mediaPath,mediaType!,m['media_name'] as String?);
+      saveMedia(m);
      }
     }
    });
