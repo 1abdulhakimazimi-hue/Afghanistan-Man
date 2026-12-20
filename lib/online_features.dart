@@ -17,6 +17,20 @@ import 'e2ee_service.dart';
 const blue=Color(0xFF1769AA), ink=Color(0xFF10243A), muted=Color(0xFF718096);
 final db=Supabase.instance.client;
 
+Future<void>? _nsfwInitFuture;
+Future<void> _ensureNsfwReady() async {
+  _nsfwInitFuture ??= NsfwDetector.instance.init(const NsfwInitOptions(
+    preloadModels: [ModelIds.openNsfw2],
+    downloadIfMissing: [ModelIds.openNsfw2],
+  )).then((_) {});
+  try {
+    await _nsfwInitFuture;
+  } catch (_) {
+    _nsfwInitFuture = null;
+    rethrow;
+  }
+}
+
 class ShortVideoPage extends StatefulWidget {
  const ShortVideoPage({super.key});
  @override State<ShortVideoPage> createState()=>_ShortVideoPageState();
@@ -31,6 +45,7 @@ class _ShortVideoPageState extends State<ShortVideoPage>{
   if(picked==null)return;
   setState(()=>busy=true);
   try{
+   await _ensureNsfwReady();
    final scan=await NsfwDetector.instance.scanFile(picked.path);
    if(scan.status!=ScanStatus.completed)throw Exception('تشخیص خودکار آماده نشد؛ ویدئو بارگذاری نشد.');
    if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':user.id,'media_type':'video','media_name':picked.name,'confidence':scan.topConfidence,'action':'blocked'});if(mounted)note('ویدئوی دارای محتوای +۱۸ تشخیص شد و بارگذاری نشد.');return;}
@@ -176,7 +191,9 @@ class _ChatPageState extends State<ChatPage>{
   setState(()=>busy=true);
   try{
    if(type=='image'||type=='video'){
-    final scan=await NsfwDetector.instance.scanFile(path);
+    await _ensureNsfwReady();
+    await _ensureNsfwReady();
+   final scan=await NsfwDetector.instance.scanFile(path);
     if(scan.status!=ScanStatus.completed)throw Exception('تشخیص خودکار آماده نشد؛ رسانه ارسال نشد.');
     if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':u.id,'media_type':type,'media_name':name,'confidence':scan.topConfidence,'action':'blocked'});note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
    }
