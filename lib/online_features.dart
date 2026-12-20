@@ -438,6 +438,7 @@ class _AdminReportsView extends StatelessWidget {
     ]),
    ))).toList());
   });
+}
 
 class _AdminUsersView extends StatelessWidget {
  final String adminId;
