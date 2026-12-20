@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'online_features.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(url: 'https://djmawrznnbruanjytcru.supabase.co', anonKey: 'sb_publishable_5rJkgdy7wkznk2gRremHug_0di_PJyM');
   runApp(const AfghanistanManApp());
 }
 
@@ -277,105 +280,6 @@ class _PostCardState extends State<PostCard> {
           icon: const Icon(Icons.share_outlined, size: 18, color: muted)),
       ]),
     ]),
-  );
-}
-
-class ShortVideoPage extends StatelessWidget {
-  const ShortVideoPage({super.key});
-  @override
-  Widget build(BuildContext context) => EmptyFeaturePage(
-    icon: Icons.play_circle_outline_rounded, title: 'ویدئوهای کوتاه',
-    subtitle: 'ویدئوهای جذاب، آموزشی و دیدنی از سراسر افغانستان در این بخش قرار می‌گیرند.',
-    note: 'برای بارگذاری و پخش ویدئو، فضای ذخیره‌سازی ابری و سرویس پخش باید وصل شود.',
-  );
-}
-
-class MarketPage extends StatefulWidget {
-  const MarketPage({super.key});
-  @override
-  State<MarketPage> createState() => _MarketPageState();
-}
-class _MarketPageState extends State<MarketPage> {
-  String category = 'همه';
-  final categories = ['همه', 'موتر', 'خانه', 'موبایل', 'لباس', 'دیگر'];
-  @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
-    Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, blue]), borderRadius: BorderRadius.circular(23)),
-      child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.storefront_rounded, color: gold, size: 30),
-        SizedBox(height: 10),
-        Text('بازار افغانستان', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900)),
-        SizedBox(height: 5),
-        Text('خریدوفروش آسان در میان مردم', style: TextStyle(color: Colors.white70, fontSize: 12)),
-      ])),
-    const SizedBox(height: 16),
-    TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی کالا یا خدمات')),
-    const SizedBox(height: 14),
-    const Text('دسته‌بندی‌ها', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink)),
-    const SizedBox(height: 9),
-    Wrap(spacing: 7, runSpacing: 7, children: categories.map((c) => ChoiceChip(
-      label: Text(c), selected: category == c, onSelected: (_) => setState(() => category = c),
-      selectedColor: const Color(0xFFDCEBFA), backgroundColor: Colors.white,
-      labelStyle: TextStyle(color: category == c ? blue : ink, fontWeight: FontWeight.w600),
-      side: BorderSide.none,
-    )).toList()),
-    const SizedBox(height: 28),
-    const Icon(Icons.inventory_2_outlined, size: 55, color: Color(0xFF9BB2C9)),
-    const SizedBox(height: 10),
-    const Center(child: Text('هنوز آگهی‌ای ثبت نشده است', style: TextStyle(fontWeight: FontWeight.w800, color: ink))),
-    const SizedBox(height: 5),
-    const Center(child: Text('با اتصال سرور، آگهی‌های کاربران اینجا نمایش داده می‌شود.', textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 12))),
-    const SizedBox(height: 18),
-    FilledButton.icon(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ثبت آگهی پس از راه‌اندازی حساب و سرور فعال می‌شود.'))),
-      icon: const Icon(Icons.add_rounded), label: const Text('ثبت آگهی تازه'),
-      style: FilledButton.styleFrom(backgroundColor: blue, minimumSize: const Size.fromHeight(52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
-  ]);
-}
-
-class MessagesPage extends StatelessWidget {
-  const MessagesPage({super.key});
-  @override
-  Widget build(BuildContext context) => const EmptyFeaturePage(
-    icon: Icons.forum_outlined, title: 'پیام‌های شما',
-    subtitle: 'گفت‌وگو با دوستان، خانواده و گروه‌های افغانستانی در یک جای امن.',
-    note: 'پیام خصوصی، گروه، پیام صوتی و تماس صوتی و تصویری پس از اتصال سرور و سرویس تماس فعال می‌شود.',
-  );
-}
-
-class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key});
-  @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
-    Container(padding: const EdgeInsets.symmetric(vertical: 25), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, blue]), borderRadius: BorderRadius.circular(24)),
-      child: const Column(children: [
-        CircleAvatar(radius: 37, backgroundColor: Colors.white24, child: Icon(Icons.person_rounded, size: 42, color: Colors.white)),
-        SizedBox(height: 11),
-        Text('حساب کاربری', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
-        SizedBox(height: 4),
-        Text('به جامعه افغانستان من خوش آمدید', style: TextStyle(color: Colors.white70, fontSize: 11)),
-      ])),
-    const SizedBox(height: 16),
-    const ProfileOption(icon: Icons.login_rounded, title: 'ورود و ثبت‌نام', subtitle: 'ورود با شماره موبایل یا ایمیل'),
-    const ProfileOption(icon: Icons.language_rounded, title: 'زبان برنامه', subtitle: 'دری، پشتو و انگلیسی'),
-    const ProfileOption(icon: Icons.shield_outlined, title: 'امنیت و حریم خصوصی', subtitle: 'تنظیمات امنیت حساب'),
-    const ProfileOption(icon: Icons.admin_panel_settings_outlined, title: 'مرکز مدیریت', subtitle: 'مدیریت کاربران و محتوا'),
-    const ProfileOption(icon: Icons.info_outline_rounded, title: 'درباره برنامه', subtitle: 'ارتباط مردم، افتخار افغانستان 🇦🇫'),
-  ]);
-}
-
-class ProfileOption extends StatelessWidget {
-  final IconData icon; final String title; final String subtitle;
-  const ProfileOption({super.key, required this.icon, required this.title, required this.subtitle});
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 9), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(17)),
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      leading: Container(width: 41, height: 41, decoration: BoxDecoration(color: sky, borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: blue)),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 13)),
-      subtitle: Text(subtitle, style: const TextStyle(color: muted, fontSize: 10)),
-      trailing: const Icon(Icons.chevron_left_rounded, color: muted),
-    ),
   );
 }
 
