@@ -67,8 +67,7 @@ class E2eeService {
     final shared = await _exchange.sharedSecretKey(keyPair: pair, remotePublicKey: remotePublic);
     return _kdf.deriveKey(
       secretKey: shared,
-      nonce: utf8.encode(conversationId),
-      info: utf8.encode('afghanistan-man-direct-chat-v1'),
+      nonce: utf8.encode('afghanistan-man-direct-chat-v1|$conversationId'),
     );
   }
 
