@@ -196,7 +196,7 @@ class _ChatPageState extends State<ChatPage>{
  }
  Future<void> saveMedia(String objectPath,String type,[String? originalName])async{
   try{
-   final allowed=await Gal.requestAccess(toAlbum:true);
+   final allowed=await Gal.requestAccess();
    if(!allowed)throw Exception('اجازه ذخیره در گالری داده نشد');
    final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);
    final response=await http.get(Uri.parse(url));
