@@ -102,9 +102,19 @@ class _MainShellState extends State<MainShell> {
     );
     controller.dispose();
     if (result != null && result.isNotEmpty && mounted) {
-      setState(() => FeedPage.posts.insert(0, result));
-      await _savePosts();
-      _toast('مطلب در همین گوشی ذخیره شد؛ نشر عمومی پس از اتصال سرور فعال می‌شود.');
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) {
+        setState(() => FeedPage.posts.insert(0, result));
+        await _savePosts();
+        _toast('برای نشر عمومی ابتدا از بخش حساب من وارد حساب شو. مطلب فعلاً محلی ذخیره شد.');
+      } else {
+        try {
+          await Supabase.instance.client.from('posts').insert({'owner_id': user.id, 'body': result});
+          _toast('مطلب برای همه کاربران ثبت شد.');
+        } catch (e) {
+          _toast('نشر آنلاین ناموفق بود: $e');
+        }
+      }
     }
   }
 
@@ -213,6 +223,14 @@ class FeedPage extends StatelessWidget {
           child: const Text('خوراک عمومی', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.bold))),
       ]),
       const SizedBox(height: 11),
+      StreamBuilder<List<Map<String, dynamic>>>(
+        stream: Supabase.instance.client.from('posts').stream(primaryKey: ['id']).order('created_at', ascending: false),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return const Text('دریافت مطالب آنلاین ناموفق بود.');
+          if (!snapshot.hasData) return const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()));
+          return Column(children: snapshot.data!.map((row) => PostCard(text: row['body'] as String? ?? '')).toList());
+        },
+      ),
       ...posts.map((p) => PostCard(text: p)),
       const SizedBox(height: 12),
       Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFFFFF8E9), borderRadius: BorderRadius.circular(18)),
