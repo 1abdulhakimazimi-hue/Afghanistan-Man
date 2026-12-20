@@ -229,7 +229,7 @@ class _ProfilePageState extends State<ProfilePage>{
    Card(child:ListTile(leading:const CircleAvatar(child:Icon(Icons.person)),title:Text(u?.email??'حساب کاربری'),subtitle:Text(u==null?'برای استفاده وارد شو':'حساب فعال'),onTap:auth)),
    if(u!=null)Card(child:ListTile(leading:const Icon(Icons.logout),title:const Text('خروج از حساب'),onTap:()async{await db.auth.signOut();if(mounted)setState((){});})),
    const Card(child:ListTile(leading:Icon(Icons.language),title:Text('زبان برنامه'),subtitle:Text('دری، پشتو و انگلیسی'))),
-   const Card(child:ListTile(leading:Icon(Icons.admin_panel_settings),title:Text('مرکز مدیریت'),subtitle:Text('دسترسی مدیر هنوز تنظیم نشده است'))),
+   Card(child:ListTile(leading:const Icon(Icons.admin_panel_settings),title:const Text('مرکز مدیریت'),subtitle:const Text('گزارش‌ها و بررسی محتوا'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const AdminPanelPage())))),
   ]);
  }
 }
