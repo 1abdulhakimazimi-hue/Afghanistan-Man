@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'call_page.dart';
+import 'package:nsfw_detect/nsfw_detect.dart';
 
 const blue=Color(0xFF1769AA), ink=Color(0xFF10243A), muted=Color(0xFF718096);
 final db=Supabase.instance.client;
@@ -27,6 +28,8 @@ class _ShortVideoPageState extends State<ShortVideoPage>{
   if(picked==null)return;
   setState(()=>busy=true);
   try{
+   final scan=await NsfwDetector.instance.scanFile(picked.path);
+   if(scan.isNsfw){if(mounted)note('ویدئوی دارای محتوای +۱۸ تشخیص شد و بارگذاری نشد.');return;}
    final path=user.id+'/'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+picked.name;
    await db.storage.from('afm-videos').upload(path,File(picked.path));
    final url=db.storage.from('afm-videos').getPublicUrl(path);
@@ -157,6 +160,10 @@ class _ChatPageState extends State<ChatPage>{
   final u=db.auth.currentUser;if(u==null)return;
   setState(()=>busy=true);
   try{
+   if(type=='image'||type=='video'){
+    final scan=await NsfwDetector.instance.scanFile(path);
+    if(scan.isNsfw){note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
+   }
    final objectPath='${u.id}/${DateTime.now().microsecondsSinceEpoch}_$name';
    await db.storage.from('afm-chat-media').upload(objectPath,File(path));
    await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':body.isEmpty?(type=='audio'?'پیام صوتی':'فایل رسانه‌ای'):body,'media_url':objectPath,'media_type':type,'media_name':name});
@@ -210,6 +217,10 @@ class _ChatPageState extends State<ChatPage>{
    final ext=(originalName!=null&&originalName.contains('.'))?originalName.split('.').last:(type=='video'?'mp4':'jpg');
    final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
    await File(path).writeAsBytes(response.bodyBytes);
+   if(type=='video'||type=='image'){
+    final scan=await NsfwDetector.instance.scanFile(path);
+    if(scan.isNsfw){await File(path).delete();note('رسانه ورودی دارای محتوای +۱۸ تشخیص شد و در گالری ذخیره نشد.');return;}
+   }
    if(type=='video')await Gal.putVideo(path);else if(type=='image')await Gal.putImage(path);
    note('فایل در گالری گوشی ذخیره شد.');
   }catch(e){note('ذخیره در گالری ناموفق بود: $e');}
