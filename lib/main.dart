@@ -135,7 +135,7 @@ class _MainShellState extends State<MainShell> {
           ]),
         ]),
         actions: [
-          IconButton(onPressed: () => _toast('اعلان‌ها پس از اتصال سرویس آنلاین فعال می‌شوند.'),
+          IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationPage())),
             icon: const Icon(Icons.notifications_none_rounded, size: 25)),
           const SizedBox(width: 4),
         ],
