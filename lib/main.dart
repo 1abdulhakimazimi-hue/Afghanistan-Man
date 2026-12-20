@@ -316,7 +316,7 @@ class _PostCardState extends State<PostCard> {
         const Spacer(),
         TextButton.icon(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نظرها پس از اتصال سرور فعال می‌شوند.'))),
           icon: const Icon(Icons.mode_comment_outlined, size: 18, color: muted), label: const Text('نظر', style: TextStyle(fontSize: 11, color: muted))),
-        if (id != null) IconButton(tooltip: 'گزارش مطلب', onPressed: _report, icon: const Icon(Icons.flag_outlined, size: 18, color: muted)),
+        if (widget.id != null) IconButton(tooltip: 'گزارش مطلب', onPressed: _report, icon: const Icon(Icons.flag_outlined, size: 18, color: muted)),
         IconButton(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اشتراک‌گذاری آنلاین در نسخه بعدی فعال می‌شود.'))),
           icon: const Icon(Icons.share_outlined, size: 18, color: muted)),
       ]),
