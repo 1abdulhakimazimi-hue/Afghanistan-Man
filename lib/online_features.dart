@@ -31,6 +31,7 @@ class _ShortVideoPageState extends State<ShortVideoPage>{
   setState(()=>busy=true);
   try{
    final scan=await NsfwDetector.instance.scanFile(picked.path);
+   if(scan.status!=ScanStatus.completed)throw Exception('تشخیص خودکار آماده نشد؛ ویدئو بارگذاری نشد.');
    if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':user.id,'media_type':'video','media_name':picked.name,'confidence':scan.topConfidence,'action':'blocked'});if(mounted)note('ویدئوی دارای محتوای +۱۸ تشخیص شد و بارگذاری نشد.');return;}
    final path=user.id+'/'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+picked.name;
    await db.storage.from('afm-videos').upload(path,File(picked.path));
@@ -175,6 +176,7 @@ class _ChatPageState extends State<ChatPage>{
   try{
    if(type=='image'||type=='video'){
     final scan=await NsfwDetector.instance.scanFile(path);
+    if(scan.status!=ScanStatus.completed)throw Exception('تشخیص خودکار آماده نشد؛ رسانه ارسال نشد.');
     if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':u.id,'media_type':type,'media_name':name,'confidence':scan.topConfidence,'action':'blocked'});note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
    }
    final encrypted=await e2ee.encryptBytes(localId:u.id,peerId:widget.remoteUserId,conversationId:widget.id,plaintext:await File(path).readAsBytes());
@@ -250,6 +252,7 @@ class _ChatPageState extends State<ChatPage>{
    final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
    await File(path).writeAsBytes(bytes);
    final scan=await NsfwDetector.instance.scanFile(path);
+   if(scan.status!=ScanStatus.completed)throw Exception('تشخیص خودکار آماده نشد؛ رسانه ذخیره نشد.');
    if(scan.isNsfw){
     final me=db.auth.currentUser?.id;
     if(me!=null)await db.from('moderation_events').insert({'user_id':me,'media_type':type,'media_name':originalName,'confidence':scan.topConfidence,'action':'blocked'});
