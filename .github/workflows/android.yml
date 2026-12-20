@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -73,7 +74,18 @@ jobs:
           unzip -t "$APK"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose "$APK"
+          sha256sum "$APK" > build/app/outputs/flutter-apk/SHA256SUMS.txt
           ls -lh "$APK"
+      - name: Publish verified APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            build/app/outputs/flutter-apk/app-release.apk#Afghanistan-Man.apk \
+            build/app/outputs/flutter-apk/SHA256SUMS.txt \
+            --title "افغانستان من - نسخه اندروید ${GITHUB_RUN_NUMBER}" \
+            --notes "فایل APK پس از ساخت و بررسی بسته اندروید منتشر شده است."
       - uses: actions/upload-artifact@v4
         with:
           name: afghanistan-man-apk-verified
