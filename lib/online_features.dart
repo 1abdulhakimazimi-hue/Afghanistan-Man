@@ -29,7 +29,7 @@ class _ShortVideoPageState extends State<ShortVideoPage>{
   setState(()=>busy=true);
   try{
    final scan=await NsfwDetector.instance.scanFile(picked.path);
-   if(scan.isNsfw){if(mounted)note('ویدئوی دارای محتوای +۱۸ تشخیص شد و بارگذاری نشد.');return;}
+   if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':user.id,'media_type':'video','media_name':picked.name,'confidence':scan.topConfidence,'action':'blocked'});if(mounted)note('ویدئوی دارای محتوای +۱۸ تشخیص شد و بارگذاری نشد.');return;}
    final path=user.id+'/'+DateTime.now().microsecondsSinceEpoch.toString()+'_'+picked.name;
    await db.storage.from('afm-videos').upload(path,File(picked.path));
    final url=db.storage.from('afm-videos').getPublicUrl(path);
@@ -162,7 +162,7 @@ class _ChatPageState extends State<ChatPage>{
   try{
    if(type=='image'||type=='video'){
     final scan=await NsfwDetector.instance.scanFile(path);
-    if(scan.isNsfw){note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
+    if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':u.id,'media_type':type,'media_name':name,'confidence':scan.topConfidence,'action':'blocked'});note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
    }
    final objectPath='${u.id}/${DateTime.now().microsecondsSinceEpoch}_$name';
    await db.storage.from('afm-chat-media').upload(objectPath,File(path));
@@ -219,7 +219,7 @@ class _ChatPageState extends State<ChatPage>{
    await File(path).writeAsBytes(response.bodyBytes);
    if(type=='video'||type=='image'){
     final scan=await NsfwDetector.instance.scanFile(path);
-    if(scan.isNsfw){await File(path).delete();note('رسانه ورودی دارای محتوای +۱۸ تشخیص شد و در گالری ذخیره نشد.');return;}
+    if(scan.isNsfw){final me=db.auth.currentUser?.id;if(me!=null)await db.from('moderation_events').insert({'user_id':me,'media_type':type,'media_name':originalName??'رسانه ورودی','confidence':scan.topConfidence,'action':'blocked'});await File(path).delete();note('رسانه ورودی دارای محتوای +۱۸ تشخیص شد و در گالری ذخیره نشد.');return;}
    }
    if(type=='video')await Gal.putVideo(path);else if(type=='image')await Gal.putImage(path);
    note('فایل در گالری گوشی ذخیره شد.');
