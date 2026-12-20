@@ -19,9 +19,23 @@ jobs:
           channel: stable
       - name: Generate Android platform files
         run: flutter create . --platforms=android --project-name=afghanistan_man
-      - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Clean previous build outputs
+        run: flutter clean
+      - name: Resolve packages
+        run: flutter pub get
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Verify APK package
+        shell: bash
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          unzip -t "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose "$APK"
+          ls -lh "$APK"
       - uses: actions/upload-artifact@v4
         with:
-          name: afghanistan-man-apk
+          name: afghanistan-man-apk-verified
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
