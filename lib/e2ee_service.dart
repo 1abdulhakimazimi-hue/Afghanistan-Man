@@ -19,7 +19,7 @@ class E2eeService {
   static final _exchange = X25519();
   static final _kdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
   static final _cipher = AesGcm.with256bits();
-  static const _storage = FlutterSecureStorage();
+  static final _storage = FlutterSecureStorage();
   final SupabaseClient _db = Supabase.instance.client;
 
   Future<SimpleKeyPair> _localKeyPair(String userId) async {
