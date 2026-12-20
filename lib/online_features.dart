@@ -181,6 +181,7 @@ class _ChatPageState extends State<ChatPage>{
     if(scan.isNsfw){await db.from('moderation_events').insert({'user_id':u.id,'media_type':type,'media_name':name,'confidence':scan.topConfidence,'action':'blocked'});note('محتوای +۱۸ تشخیص شد؛ این رسانه ارسال نشد.');return;}
    }
    final encrypted=await e2ee.encryptBytes(localId:u.id,peerId:widget.remoteUserId,conversationId:widget.id,plaintext:await File(path).readAsBytes());
+   if(mounted)setState(()=>encryptionReady=true);
    final objectPath='${u.id}/${DateTime.now().microsecondsSinceEpoch}_$name.enc';
    await db.storage.from('afm-chat-media').uploadBinary(objectPath,Uint8List.fromList(encrypted.bytes));
    await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':body.isEmpty?'🔒 رسانه رمزگذاری‌شده':body,'media_url':objectPath,'media_type':type,'media_name':name,'nonce':encrypted.nonce,'encryption_version':1,'sender_key_version':1});
@@ -213,6 +214,7 @@ class _ChatPageState extends State<ChatPage>{
   setState(()=>busy=true);
   try{
    final encrypted=await e2ee.encryptText(localId:u.id,peerId:widget.remoteUserId,conversationId:widget.id,plaintext:b);
+   if(mounted)setState(()=>encryptionReady=true);
    await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':'🔒 پیام رمزگذاری‌شده','ciphertext':encrypted.ciphertext,'nonce':encrypted.nonce,'encryption_version':1,'sender_key_version':1});
    text.clear();
   }catch(e){note('پیام رمزگذاری یا ارسال نشد: $e');}
@@ -284,7 +286,7 @@ class _ChatPageState extends State<ChatPage>{
   }
   return Text(m['body']??'');
  }
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title),actions:[IconButton(tooltip:'اثر انگشت کلید رمزگذاری',onPressed:_showPeerFingerprint,icon:const Icon(Icons.verified_user_outlined)),IconButton(tooltip:'تماس صوتی',onPressed:()=>_startCall(false),icon:const Icon(Icons.call)),IconButton(tooltip:'تماس تصویری',onPressed:()=>_startCall(true),icon:const Icon(Icons.videocam))]),body:Column(children:[
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Row(mainAxisSize:MainAxisSize.min,children:[Flexible(child:Text(widget.title)),const SizedBox(width:6),Icon(encryptionReady?Icons.lock:Icons.lock_outline,size:16,color:encryptionReady?Colors.green:Colors.orange)]),actions:[IconButton(tooltip:'اثر انگشت کلید رمزگذاری',onPressed:_showPeerFingerprint,icon:const Icon(Icons.verified_user_outlined)),IconButton(tooltip:'تماس صوتی',onPressed:()=>_startCall(false),icon:const Icon(Icons.call)),IconButton(tooltip:'تماس تصویری',onPressed:()=>_startCall(true),icon:const Icon(Icons.videocam))]),body:Column(children:[
   Expanded(child:StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('messages').stream(primaryKey:['id']).eq('conversation_id',widget.id).order('created_at'),builder:(context,s){
    if(s.hasError)return Center(child:Text('خطا در دریافت پیام‌ها: ${s.error}'));
    if(!s.hasData)return const Center(child:CircularProgressIndicator());
