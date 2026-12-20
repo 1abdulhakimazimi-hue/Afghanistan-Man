@@ -112,13 +112,14 @@ class _ChatPageState extends State<ChatPage>{
  final recorder=AudioRecorder();
  final player=AudioPlayer();
  bool busy=false,recording=false;
+ final Set<String> autoSavedMedia=<String>{};
  @override void dispose(){text.dispose();recorder.dispose();player.dispose();super.dispose();}
  void note(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
  Future<void> _uploadFile(String path,String name,String type,{String body=''})async{
   final u=db.auth.currentUser;if(u==null)return;
   setState(()=>busy=true);
   try{
-   final objectPath='\${u.id}/\${DateTime.now().microsecondsSinceEpoch}_$name';
+   final objectPath='${u.id}/${DateTime.now().microsecondsSinceEpoch}_$name';
    await db.storage.from('afm-chat-media').upload(objectPath,File(path));
    await db.from('messages').insert({'conversation_id':widget.id,'sender_id':u.id,'body':body.isEmpty?(type=='audio'?'پیام صوتی':'فایل رسانه‌ای'):body,'media_url':objectPath,'media_type':type,'media_name':name});
   }catch(e){note('ارسال فایل ناموفق بود: $e');}
@@ -134,14 +135,14 @@ class _ChatPageState extends State<ChatPage>{
   if(!recording){
    try{
     if(!await recorder.hasPermission()){note('اجازه استفاده از میکروفون داده نشد.');return;}
-    final path='\${Directory.systemTemp.path}/afm_voice_\${DateTime.now().microsecondsSinceEpoch}.m4a';
+    final path='${Directory.systemTemp.path}/afm_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
     await recorder.start(const RecordConfig(encoder:AudioEncoder.aacLc),path:path);
     setState(()=>recording=true);
    }catch(e){note('شروع ضبط صدا ناموفق بود: $e');}
   }else{
    try{
     final path=await recorder.stop();setState(()=>recording=false);
-    if(path!=null)await _uploadFile(path,'voice_\${DateTime.now().millisecondsSinceEpoch}.m4a','audio');
+    if(path!=null)await _uploadFile(path,'voice_${DateTime.now().millisecondsSinceEpoch}.m4a','audio');
    }catch(e){note('ارسال پیام صوتی ناموفق بود: $e');}
   }
  }
@@ -153,7 +154,9 @@ class _ChatPageState extends State<ChatPage>{
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> playVoice(String objectPath)async{
-  try{final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);await player.stop();await player.play(UrlSource(url));}
+  try{final allowed=await Gal.requestAccess(toAlbum:true);
+   if(!allowed)throw Exception('اجازه ذخیره در گالری داده نشد');
+   final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);await player.stop();await player.play(UrlSource(url));}
   catch(e){note('پخش پیام صوتی ناموفق بود: $e');}
  }
  Future<void> saveMedia(String objectPath,String type)async{
@@ -162,7 +165,7 @@ class _ChatPageState extends State<ChatPage>{
    final response=await http.get(Uri.parse(url));
    if(response.statusCode!=200)throw Exception('دریافت فایل ناموفق بود');
    final ext=type=='video'?'mp4':type=='audio'?'m4a':'jpg';
-   final path='\${Directory.systemTemp.path}/afm_save_\${DateTime.now().microsecondsSinceEpoch}.$ext';
+   final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
    await File(path).writeAsBytes(response.bodyBytes);
    if(type=='video')await Gal.putVideo(path);else if(type=='image')await Gal.putImage(path);
    else {note('پیام صوتی دریافت شد؛ ذخیره مستقیم صدا در گالری توسط این نسخه پشتیبانی نمی‌شود.');return;}
@@ -177,9 +180,18 @@ class _ChatPageState extends State<ChatPage>{
  }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[
   Expanded(child:StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('messages').stream(primaryKey:['id']).eq('conversation_id',widget.id).order('created_at'),builder:(context,s){
-   if(s.hasError)return Center(child:Text('خطا در دریافت پیام‌ها: \${s.error}'));
+   if(s.hasError)return Center(child:Text('خطا در دریافت پیام‌ها: ${s.error}'));
    if(!s.hasData)return const Center(child:CircularProgressIndicator());
    final me=db.auth.currentUser?.id;
+   WidgetsBinding.instance.addPostFrameCallback((_) {
+    for(final m in s.data!) {
+     final mediaPath=m['media_url'] as String?;
+     final mediaType=m['media_type'] as String?;
+     if(m['sender_id']!=me && mediaPath!=null && (mediaType=='image'||mediaType=='video') && autoSavedMedia.add(mediaPath)) {
+      saveMedia(mediaPath,mediaType!);
+     }
+    }
+   });
    return ListView(children:s.data!.map((m)=>Align(alignment:m['sender_id']==me?Alignment.centerLeft:Alignment.centerRight,child:Container(margin:const EdgeInsets.all(5),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),child:_messageMedia(m)))).toList());
   })),
   SafeArea(child:Row(children:[
@@ -219,5 +231,56 @@ class _ProfilePageState extends State<ProfilePage>{
    const Card(child:ListTile(leading:Icon(Icons.language),title:Text('زبان برنامه'),subtitle:Text('دری، پشتو و انگلیسی'))),
    const Card(child:ListTile(leading:Icon(Icons.admin_panel_settings),title:Text('مرکز مدیریت'),subtitle:Text('دسترسی مدیر هنوز تنظیم نشده است'))),
   ]);
+ }
+}
+
+
+class NotificationPage extends StatelessWidget {
+ const NotificationPage({super.key});
+ @override Widget build(BuildContext context) {
+  final user=db.auth.currentUser;
+  if(user==null)return const Scaffold(body:Center(child:Text('برای دیدن اعلان‌ها وارد حساب شو.')));
+  return Scaffold(appBar:AppBar(title:const Text('اعلان‌ها')),body:StreamBuilder<List<Map<String,dynamic>>>(
+   stream:db.from('notifications').stream(primaryKey:['id']).eq('user_id',user.id).order('created_at',ascending:false),
+   builder:(context,s){
+    if(s.hasError)return Center(child:Text('خطا در اعلان‌ها: ${s.error}'));
+    if(!s.hasData)return const Center(child:CircularProgressIndicator());
+    if(s.data!.isEmpty)return const Center(child:Text('هنوز اعلانی نداری.'));
+    return ListView(children:s.data!.map((n)=>ListTile(
+     leading:Icon(n['kind']=='message'?Icons.chat_bubble:Icons.notifications,color:blue),
+     title:Text(n['title']??'اعلان تازه'),
+     subtitle:Text(n['body']??''),
+     tileColor:n['read_at']==null?const Color(0xFFEAF3FC):null,
+     onTap:()async{if(n['read_at']==null)await db.from('notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('id',n['id']);},
+    )).toList());
+   }));
+ }
+}
+
+class AdminPanelPage extends StatelessWidget {
+ const AdminPanelPage({super.key});
+ @override Widget build(BuildContext context) {
+  final user=db.auth.currentUser;
+  if(user==null)return const Scaffold(body:Center(child:Text('ابتدا وارد حساب شو.')));
+  return FutureBuilder<Map<String,dynamic>?>(
+   future:db.from('profiles').select('role').eq('id',user.id).maybeSingle(),
+   builder:(context,role){
+    if(!role.hasData)return const Scaffold(body:Center(child:CircularProgressIndicator()));
+    if(role.data?['role']!='admin')return const Scaffold(body:Center(child:Text('این بخش فقط برای مدیر اصلی برنامه است.')));
+    return Scaffold(appBar:AppBar(title:const Text('پنل مدیریت')),body:StreamBuilder<List<Map<String,dynamic>>>(
+     stream:db.from('moderation_reports').stream(primaryKey:['id']).order('created_at',ascending:false),
+     builder:(context,s){
+      if(s.hasError)return Center(child:Text('خطا: ${s.error}'));
+      if(!s.hasData)return const Center(child:CircularProgressIndicator());
+      if(s.data!.isEmpty)return const Center(child:Text('گزارش بررسی‌نشده وجود ندارد.'));
+      return ListView(children:s.data!.map((r)=>Card(margin:const EdgeInsets.all(8),child:ListTile(
+       title:Text('${r['target_type']} — ${r['reason']}'),
+       subtitle:Text('وضعیت: ${r['status']}'),
+       trailing:PopupMenuButton<String>(onSelected:(v)async{
+        await db.from('moderation_reports').update({'status':v,'reviewed_by':user.id,'reviewed_at':DateTime.now().toUtc().toIso8601String()}).eq('id',r['id']);
+       },itemBuilder:(_)=>const [PopupMenuItem(value:'reviewing',child:Text('در حال بررسی')),PopupMenuItem(value:'approved',child:Text('تأیید')),PopupMenuItem(value:'removed',child:Text('حذف‌شده')),PopupMenuItem(value:'rejected',child:Text('رد گزارش'))]),
+      ))).toList());
+     }));
+   });
  }
 }
