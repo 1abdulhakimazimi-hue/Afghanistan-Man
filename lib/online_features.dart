@@ -135,7 +135,7 @@ class _ChatPageState extends State<ChatPage>{
   catch(e){if(mounted){setState(()=>encryptionReady=false);note('برای رمزگذاری، طرف مقابل باید یک‌بار وارد همین گفت‌وگو شود.');}}
  }
  Future<void> _showPeerFingerprint()async{
-  try{final value=await e2ee.peerFingerprint(widget.remoteUserId);if(!mounted)return;showDialog(context:context,builder:(ctx)=>AlertDialog(title:const Text('اثر انگشت کلید امنیتی'),content:SelectableText(value),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بستن'))]));}
+  try{final value=await e2ee.peerFingerprint(widget.remoteUserId);if(!mounted)return;showDialog(context:context,builder:(ctx)=>AlertDialog(title:const Text('اثر انگشت کلید امنیتی'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('این کد را از یک راه دیگر با طرف مقابل مقایسه کن. اگر کدها برابر نبود، پیام محرمانه نفرست.'),const SizedBox(height:12),SelectableText(value,style:const TextStyle(fontWeight:FontWeight.bold))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بستن'))]));}
   catch(e){note(e.toString());}
  }
  void _watchIncomingCalls(){
