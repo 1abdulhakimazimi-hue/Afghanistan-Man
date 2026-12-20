@@ -154,17 +154,17 @@ class _ChatPageState extends State<ChatPage>{
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> playVoice(String objectPath)async{
-  try{final allowed=await Gal.requestAccess(toAlbum:true);
-   if(!allowed)throw Exception('اجازه ذخیره در گالری داده نشد');
-   final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);await player.stop();await player.play(UrlSource(url));}
+  try{final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);await player.stop();await player.play(UrlSource(url));}
   catch(e){note('پخش پیام صوتی ناموفق بود: $e');}
  }
- Future<void> saveMedia(String objectPath,String type)async{
+ Future<void> saveMedia(String objectPath,String type,[String? originalName])async{
   try{
+   final allowed=await Gal.requestAccess(toAlbum:true);
+   if(!allowed)throw Exception('اجازه ذخیره در گالری داده نشد');
    final url=await db.storage.from('afm-chat-media').createSignedUrl(objectPath,3600);
    final response=await http.get(Uri.parse(url));
    if(response.statusCode!=200)throw Exception('دریافت فایل ناموفق بود');
-   final ext=type=='video'?'mp4':type=='audio'?'m4a':'jpg';
+   final ext=(originalName!=null&&originalName.contains('.'))?originalName.split('.').last:(type=='video'?'mp4':type=='audio'?'m4a':'jpg');
    final path='${Directory.systemTemp.path}/afm_save_${DateTime.now().microsecondsSinceEpoch}.$ext';
    await File(path).writeAsBytes(response.bodyBytes);
    if(type=='video')await Gal.putVideo(path);else if(type=='image')await Gal.putImage(path);
@@ -176,7 +176,7 @@ class _ChatPageState extends State<ChatPage>{
   final path=m['media_url'] as String?,type=m['media_type'] as String?;
   if(path==null||type==null)return Text(m['body']??'');
   if(type=='audio')return Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>playVoice(path),icon:const Icon(Icons.play_circle_fill,color:blue)),const Text('پیام صوتی')]);
-  return Row(mainAxisSize:MainAxisSize.min,children:[Icon(type=='video'?Icons.videocam:Icons.image,color:blue),const SizedBox(width:6),Flexible(child:Text(m['media_name']??'فایل')),IconButton(tooltip:'ذخیره در گالری',onPressed:()=>saveMedia(path,type),icon:const Icon(Icons.download))]);
+  return Row(mainAxisSize:MainAxisSize.min,children:[Icon(type=='video'?Icons.videocam:Icons.image,color:blue),const SizedBox(width:6),Flexible(child:Text(m['media_name']??'فایل')),IconButton(tooltip:'ذخیره در گالری',onPressed:()=>saveMedia(path,type,m['media_name'] as String?),icon:const Icon(Icons.download))]);
  }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.title)),body:Column(children:[
   Expanded(child:StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('messages').stream(primaryKey:['id']).eq('conversation_id',widget.id).order('created_at'),builder:(context,s){
@@ -188,7 +188,7 @@ class _ChatPageState extends State<ChatPage>{
      final mediaPath=m['media_url'] as String?;
      final mediaType=m['media_type'] as String?;
      if(m['sender_id']!=me && mediaPath!=null && (mediaType=='image'||mediaType=='video') && autoSavedMedia.add(mediaPath)) {
-      saveMedia(mediaPath,mediaType!);
+      saveMedia(mediaPath,mediaType!,m['media_name'] as String?);
      }
     }
    });
